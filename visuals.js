@@ -13,6 +13,50 @@ function materialGradient(color, x1, y1, x2, y2) {
   return gradient;
 }
 
+/* FIGHTER_VOLUME_PATCH
+   Limbs were a single flat stroke of one colour, which is most of why fighters
+   read as shapes stacked on top of each other rather than as a solid body.
+   Light every limb like a cylinder lit from above: a soft highlight running
+   along the top of the tube and a contact shadow under it. The offsets are
+   vertical only, so the shading stays correct when the sprite is mirrored by
+   facing, and both passes sit inside the limb's own width so nothing spills. */
+function shadeLimb(layPath, width) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.translate(0, -width * 0.22);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.17)";
+  ctx.lineWidth = width * 0.40;
+  ctx.beginPath();
+  layPath();
+  ctx.stroke();
+  ctx.translate(0, width * 0.52);
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.22)";
+  ctx.lineWidth = width * 0.30;
+  ctx.beginPath();
+  layPath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/* Volume for a filled shape (torso, head): a key light from above and the
+   shadow it implies underneath, clipped to the shape so it only darkens the
+   body itself. top/bottom are in the same local space as the path. */
+function shadeForm(layPath, top, bottom, strength = 1) {
+  ctx.save();
+  ctx.beginPath();
+  layPath();
+  ctx.clip();
+  const g = ctx.createLinearGradient(0, top, 0, bottom);
+  g.addColorStop(0, `rgba(255, 255, 255, ${0.17 * strength})`);
+  g.addColorStop(0.34, "rgba(255, 255, 255, 0)");
+  g.addColorStop(0.62, "rgba(0, 0, 0, 0)");
+  g.addColorStop(1, `rgba(0, 0, 0, ${0.3 * strength})`);
+  ctx.fillStyle = g;
+  ctx.fillRect(-200, top - 40, 400, bottom - top + 80);
+  ctx.restore();
+}
+
 function drawDetailedBuildings(offset, baseY, color) {
   const cache = drawDetailedBuildings.cache || (drawDetailedBuildings.cache = new Map());
   const key = `${offset}:${baseY}:${color}`;

@@ -18017,13 +18017,35 @@ function drawUpsideDownStage() {
     ctx.beginPath();
     ctx.rect(hs.x, baseY - hs.h, hs.w, hs.h);
     ctx.fill(); ctx.stroke();
+    // The storm is the only light source here, so the wall facing it picks up
+    // a dull red edge and the far side falls away. Without this the houses
+    // read as flat black cutouts pasted on the sky.
+    const stormSide = hs.x + hs.w / 2 < 860 ? 1 : -1;
+    const wallLit = ctx.createLinearGradient(hs.x, 0, hs.x + hs.w, 0);
+    const litStop = stormSide === 1 ? [0, 1] : [1, 0];
+    wallLit.addColorStop(litStop[0], "rgba(94, 26, 30, 0.22)");
+    wallLit.addColorStop(litStop[1], "rgba(0, 0, 0, 0.35)");
+    ctx.fillStyle = wallLit;
+    ctx.fillRect(hs.x, baseY - hs.h, hs.w, hs.h);
     // broken pitched roof - one side sagging by `tilt`
+    ctx.fillStyle = "#0a0f16";
     ctx.beginPath();
     ctx.moveTo(hs.x - 12, baseY - hs.h);
     ctx.lineTo(hs.x + hs.w / 2, baseY - hs.h - 34 + hs.tilt);
     ctx.lineTo(hs.x + hs.w + 12, baseY - hs.h + (hs.tilt < 0 ? 8 : 0));
     ctx.closePath();
     ctx.fill(); ctx.stroke();
+    // A thin catchlight along the storm-facing roof edge separates the roof
+    // from the wall and from the sky behind it.
+    ctx.strokeStyle = "rgba(146, 42, 44, 0.5)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(hs.x + hs.w / 2, baseY - hs.h - 34 + hs.tilt);
+    ctx.lineTo(stormSide === 1 ? hs.x - 12 : hs.x + hs.w + 12,
+      stormSide === 1 ? baseY - hs.h : baseY - hs.h + (hs.tilt < 0 ? 8 : 0));
+    ctx.stroke();
+    ctx.strokeStyle = "#05080d";
+    ctx.lineWidth = 2;
     // dead window holes - darker, no light in the Upside Down
     ctx.fillStyle = "#03050a";
     for (let wx = hs.x + 22; wx < hs.x + hs.w - 24; wx += 46) {
@@ -18032,24 +18054,97 @@ function drawUpsideDownStage() {
     ctx.fillStyle = "#0a0f16";
   }
 
-  // dead trees - thicker gnarled trunks between the houses
-  ctx.strokeStyle = "#0d1116"; ctx.lineWidth = 7; ctx.lineCap = "round";
+  // Dead trees. A trunk is wide at the root and tapers as it rises, and the
+  // limbs fork down to twigs - drawn here as tapered fills plus progressively
+  // finer branch strokes rather than one even-width stroke for the whole tree.
+  ctx.lineCap = "round";
   for (let i = 0; i < 5; i++) {
-    const x = 250 + i * 300;
+    const x = 250 + i * 300 + ((i * 47) % 41);
+    const topY = 222 - ((i * 29) % 34);
+    const lean = ((i % 2) ? 1 : -1) * (8 + (i * 7) % 10);
+    const trunk = (t) => ({
+      x: x + lean * t * t + Math.sin(t * 2.3) * 4,
+      y: GROUND - (GROUND - topY) * t
+    });
     ctx.beginPath();
-    ctx.moveTo(x, GROUND);
-    ctx.quadraticCurveTo(x + 16, 320, x + 4, 230);
-    ctx.moveTo(x + 4, 290); ctx.lineTo(x - 30, 244);
-    ctx.moveTo(x + 4, 262); ctx.lineTo(x + 42, 220);
-    ctx.moveTo(x - 12, 258); ctx.lineTo(x - 34, 218);
-    ctx.stroke();
+    for (let s = 0; s <= 10; s++) {
+      const t = s / 10, p = trunk(t), w = 7 * (1 - t * 0.78);
+      if (s === 0) ctx.moveTo(p.x - w, p.y); else ctx.lineTo(p.x - w, p.y);
+    }
+    for (let s = 10; s >= 0; s--) {
+      const t = s / 10, p = trunk(t), w = 7 * (1 - t * 0.78);
+      ctx.lineTo(p.x + w, p.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#0d1116";
+    ctx.fill();
+    // Limbs fork off the upper trunk and split again into twigs.
+    ctx.strokeStyle = "#0d1116";
+    const limbs = [[0.62, -1, 36], [0.74, 1, 44], [0.86, -1, 30], [0.93, 1, 26]];
+    for (const [t, dir, reach] of limbs) {
+      const p = trunk(t);
+      const ex = p.x + dir * reach;
+      const ey = p.y - reach * 0.72;
+      ctx.lineWidth = 3.4 * (1 - t * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.quadraticCurveTo(p.x + dir * reach * 0.5, p.y - reach * 0.2, ex, ey);
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex + dir * 13, ey - 14);
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex + dir * 4, ey - 19);
+      ctx.stroke();
+    }
   }
 
-  // vine tendrils hanging from above
-  ctx.strokeStyle = "rgba(56, 22, 30, 0.85)"; ctx.lineWidth = 4;
-  for (let i = 0; i < 12; i++) {
-    const x = 60 + i * 130, sway = Math.sin(frame * 0.03 + i) * 12;
-    ctx.beginPath(); ctx.moveTo(x, -200); ctx.quadraticCurveTo(x + sway, 120, x + sway * 0.6, 230); ctx.stroke();
+  // Vines hanging from above. Drawn as tapered filled strands rather than
+  // uniform strokes - a vine is thick where it anchors and thins to a tip,
+  // and it kinks as it falls instead of ruling a straight line.
+  for (let i = 0; i < 14; i++) {
+    const x = 40 + i * 112 + ((i * 53) % 37);
+    const sway = Math.sin(frame * 0.03 + i) * 12;
+    const len = 150 + ((i * 71) % 120);
+    const kink = ((i % 2) ? 1 : -1) * (14 + (i * 13) % 18);
+    // Depth: every third strand hangs further back, thinner and dimmer, so
+    // they sit behind the scene instead of all crowding the same plane.
+    const far = i % 3 === 2;
+    const thick = (far ? 1.5 : 2.4) + (i % 3) * 0.5;
+    // Centre line of the strand, sampled so both edges follow the same curve.
+    const at = (t) => {
+      const y = -200 + (len + 200) * t;
+      const bend = Math.sin(t * Math.PI) * kink + sway * t * t;
+      return { x: x + bend, y };
+    };
+    ctx.beginPath();
+    for (let s = 0; s <= 12; s++) {
+      const t = s / 12;
+      const p = at(t);
+      const w = thick * (1 - t * 0.88);
+      if (s === 0) ctx.moveTo(p.x - w, p.y); else ctx.lineTo(p.x - w, p.y);
+    }
+    for (let s = 12; s >= 0; s--) {
+      const t = s / 12;
+      const p = at(t);
+      const w = thick * (1 - t * 0.88);
+      ctx.lineTo(p.x + w, p.y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = far ? "rgba(44, 18, 25, 0.45)" : "rgba(56, 22, 30, 0.8)";
+    ctx.fill();
+    // Thin offshoot curling off the strand, so it reads as grown, not drawn.
+    if (i % 3 === 1) {
+      const p = at(0.74);
+      ctx.strokeStyle = "rgba(48, 19, 26, 0.8)";
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.quadraticCurveTo(p.x + kink * 0.7, p.y + 16, p.x + kink * 0.3, p.y + 34);
+      ctx.stroke();
+    }
   }
 
   // drifting spores - bigger and slower, the signature ash of the place
@@ -21343,16 +21438,20 @@ function drawFighter(f, label, labelColor = "rgba(244, 247, 251, 0.9)") {
   ctx.lineTo(rightAnkle.x, rightAnkle.y);
   ctx.stroke();
 
+  const layLegs = () => {
+    ctx.moveTo(leftHip.x, leftHip.y);
+    ctx.lineTo(leftKnee.x, leftKnee.y);
+    ctx.lineTo(leftAnkle.x, leftAnkle.y);
+    ctx.moveTo(rightHip.x, rightHip.y);
+    ctx.lineTo(rightKnee.x, rightKnee.y);
+    ctx.lineTo(rightAnkle.x, rightAnkle.y);
+  };
   ctx.strokeStyle = materialGradient(pantsColor, 8, 72, 43, 126);
   ctx.lineWidth = 11;
   ctx.beginPath();
-  ctx.moveTo(leftHip.x, leftHip.y);
-  ctx.lineTo(leftKnee.x, leftKnee.y);
-  ctx.lineTo(leftAnkle.x, leftAnkle.y);
-  ctx.moveTo(rightHip.x, rightHip.y);
-  ctx.lineTo(rightKnee.x, rightKnee.y);
-  ctx.lineTo(rightAnkle.x, rightAnkle.y);
+  layLegs();
   ctx.stroke();
+  shadeLimb(layLegs, 11); // FIGHTER_VOLUME_PATCH: round the legs out
 
   // LEG_BOOT_PATCH: proper outlined boots that wrap the ankle (toe
   // toward +x, the facing direction) instead of a flat line the leg
@@ -21420,16 +21519,21 @@ function drawFighter(f, label, labelColor = "rgba(244, 247, 251, 0.9)") {
   ctx.lineTo(8, 43);
   ctx.closePath();
   ctx.fill();
+  const layTorso = () => {
+    ctx.moveTo(15, 36);
+    ctx.lineTo(41, 38);
+    ctx.lineTo(43, 76);
+    ctx.lineTo(29, 82);
+    ctx.lineTo(11, 77);
+    ctx.lineTo(11, 44);
+    ctx.closePath();
+  };
   ctx.fillStyle = materialGradient(bodyColor, 10, 36, 45, 82);
   ctx.beginPath();
-  ctx.moveTo(15, 36);
-  ctx.lineTo(41, 38);
-  ctx.lineTo(43, 76);
-  ctx.lineTo(29, 82);
-  ctx.lineTo(11, 77);
-  ctx.lineTo(11, 44);
-  ctx.closePath();
+  layTorso();
   ctx.fill();
+  // FIGHTER_VOLUME_PATCH: chest catches the light, waist falls into shadow.
+  shadeForm(layTorso, 34, 84);
   if (f.technique === "limitless") {
     ctx.fillStyle = "#020617";
     ctx.fillRect(11, 32, 32, 12);
@@ -23131,8 +23235,13 @@ function drawFighter(f, label, labelColor = "rgba(244, 247, 251, 0.9)") {
       ctx.beginPath();ctx.moveTo(shoulder.x,shoulder.y);
       ctx.lineTo(lerp(shoulder.x,elbow.x,.35),lerp(shoulder.y,elbow.y,.35));ctx.stroke();
     }
-    ctx.save(); ctx.translate(-1.5, -1.5);
-    strokeArm("rgba(241,245,255,0.13)", 1.2); ctx.restore();
+    // FIGHTER_VOLUME_PATCH: round the arm out instead of a single hairline.
+    shadeLimb(() => {
+      ctx.moveTo(shoulder.x, shoulder.y);
+      ctx.lineTo(elbow.x, elbow.y);
+      ctx.moveTo(elbow.x, elbow.y);
+      ctx.lineTo(hand.x, hand.y);
+    }, fillW);
     if (isShrineArm) {
       // SUKUNA_ARM_BAND_PATCH: two solid tattoo rings around each upper
       // arm (drawn perpendicular to the shoulder-elbow segment), matching
