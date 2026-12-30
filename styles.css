@@ -391,8 +391,19 @@ canvas {
   aspect-ratio: 16 / 9;
   border: 3px solid #edf2ff;
   background: #151a28;
-  image-rendering: pixelated;
+  /* The art is smooth vector drawing, not pixel art: let it anti-alias.
+     Paired with RENDER_RESOLUTION_PATCH, which renders at native resolution. */
+  image-rendering: auto;
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.42);
+}
+
+/* VIEWPORT_FIT_PATCH
+   width:100% + aspect-ratio used to push the bottom of the arena below the fold.
+   Bound the width by the height actually available so the whole stage is visible.
+   --chrome-h is measured at runtime from the HUD (see game.js). */
+#game {
+  width: min(100%, calc((100dvh - var(--chrome-h, 300px)) * 16 / 9));
+  margin-inline: auto;
 }
 
 .controls {
@@ -1136,6 +1147,15 @@ kbd {
   text-align: center;
   text-transform: uppercase;
   box-shadow: inset 0 4px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* At 20px/900 the placeholder is wider than the field and was being cut off
+   mid-word ("ENTER BATTLE COI"). Shrink the hint only; typed codes stay large. */
+.room-code-input::placeholder {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  opacity: 0.75;
 }
 
 #startFightButton {

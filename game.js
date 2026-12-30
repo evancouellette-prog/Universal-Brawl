@@ -2610,8 +2610,10 @@ function sanitizeAimPoint(aimPoint) {
 
 function getMouseWorldPoint(event) {
   const rect = canvas.getBoundingClientRect();
-  const screenX = (event.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
-  const screenY = (event.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+  // Map to the logical 960x540 space, not the backing store, which is now
+  // scaled up for sharpness (RENDER_RESOLUTION_PATCH).
+  const screenX = (event.clientX - rect.left) * (W / Math.max(1, rect.width));
+  const screenY = (event.clientY - rect.top) * (H / Math.max(1, rect.height));
   return sanitizeAimPoint({
     x: cameraX + screenX / cameraZoom,
     y: (screenY - getCameraYOffset()) / cameraZoom
@@ -26721,7 +26723,112 @@ function drawMatchIntroDialogue() {
   ctx.restore();
 }
 
+// RENDER_RESOLUTION_PATCH
+// The game draws in a fixed 960x540 logical space, but the canvas is stretched to
+// cover a far larger area on screen. Keep the logical space exactly as it is, and
+// give the canvas a backing store that matches the real pixels it covers, so the
+// frame is rendered at native resolution instead of being upscaled and blurred.
+const LOGICAL_W = 960;
+const LOGICAL_H = 540;
+let renderScale = 1;
+
+// ADAPTIVE_RESOLUTION_PATCH
+// Rendering at native resolution is a big sharpness win on a capable machine, but
+// fill rate is the whole cost of a frame here (the drawing code itself is ~1.5ms),
+// so on a weak GPU a large canvas would cost frames. Watch the real frame time and
+// trade resolution for smoothness, which is always the better deal.
+const MAX_RENDER_SCALE = 2;
+let adaptiveScaleCap = MAX_RENDER_SCALE;
+let frameCostAvg = 16.7;
+let adaptiveCooldown = 120;
+
+function updateAdaptiveResolution(elapsed) {
+  // Ignore stalls (tab switch, GC spike) so one hitch can't cost quality.
+  if (elapsed > 0 && elapsed < 100) frameCostAvg += (elapsed - frameCostAvg) * 0.05;
+  if (adaptiveCooldown > 0) {
+    adaptiveCooldown -= 1;
+    return;
+  }
+  if (frameCostAvg > 21 && adaptiveScaleCap > 1) {
+    adaptiveScaleCap = Math.max(1, adaptiveScaleCap - 0.25);
+    adaptiveCooldown = 150;
+    requestLayoutSync();
+  } else if (frameCostAvg < 13.5 && adaptiveScaleCap < MAX_RENDER_SCALE) {
+    adaptiveScaleCap = Math.min(MAX_RENDER_SCALE, adaptiveScaleCap + 0.25);
+    adaptiveCooldown = 300;
+    requestLayoutSync();
+  }
+}
+
+// Measuring the canvas forces a layout reflow, so this runs on resize only,
+// never per frame. draw() just applies the transform it leaves behind.
+function syncCanvasResolution() {
+  const rect = canvas.getBoundingClientRect();
+  const cssW = rect.width || LOGICAL_W;
+  const dpr = window.devicePixelRatio || 1;
+  // Never below 1 (that would be blurrier than before), never above what the
+  // measured frame time says this machine can afford.
+  const target = Math.max(1, Math.min(adaptiveScaleCap, (cssW * dpr) / LOGICAL_W));
+  // Writing width/height clears the canvas, so only do it on a real change.
+  if (canvas.width === Math.round(LOGICAL_W * target)) return;
+  renderScale = target;
+  canvas.width = Math.round(LOGICAL_W * renderScale);
+  canvas.height = Math.round(LOGICAL_H * renderScale);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+}
+
+// Observers only raise a flag. Measuring inside a ResizeObserver callback can
+// retrigger the observer ("loop completed with undelivered notifications"), so
+// the actual layout read happens once, at the top of the next frame.
+let pendingLayoutSync = true;
+
+function requestLayoutSync() {
+  pendingLayoutSync = true;
+}
+
+function runLayoutSync() {
+  if (!pendingLayoutSync) return;
+  pendingLayoutSync = false;
+  syncCanvasResolution();
+  syncChromeHeight();
+}
+
+window.addEventListener("resize", requestLayoutSync);
+window.addEventListener("orientationchange", requestLayoutSync);
+if (typeof ResizeObserver === "function") {
+  const layoutObserver = new ResizeObserver(requestLayoutSync);
+  layoutObserver.observe(canvas);
+  const topbarEl = document.querySelector(".topbar");
+  if (topbarEl) layoutObserver.observe(topbarEl);
+}
+
+// VIEWPORT_FIT_PATCH
+// The HUD above the canvas changes height with each character's ability rows, so
+// measure it and hand it to CSS, which uses it to keep the whole arena on screen
+// instead of letting the bottom of the stage fall below the fold.
+let lastChromeHeight = -1;
+
+function syncChromeHeight() {
+  const topbar = document.querySelector(".topbar");
+  const shell = document.querySelector(".shell");
+  if (!topbar || !shell) return;
+  const shellStyle = getComputedStyle(shell);
+  const topbarStyle = getComputedStyle(topbar);
+  const padding = parseFloat(shellStyle.paddingTop || 0) + parseFloat(shellStyle.paddingBottom || 0);
+  const margin = parseFloat(topbarStyle.marginBottom || 0);
+  // +12 leaves room for the canvas border and keeps it clear of the edge.
+  const height = Math.round(topbar.getBoundingClientRect().height + margin + padding + 12);
+  if (height === lastChromeHeight) return;
+  lastChromeHeight = height;
+  document.documentElement.style.setProperty("--chrome-h", height + "px");
+}
+
+runLayoutSync();
+
 function draw() {
+  runLayoutSync(); // RENDER_RESOLUTION_PATCH: cheap flag check; measures only on change
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0); // RENDER_RESOLUTION_PATCH
   if (gameState === "intro" && drawPreFightScene()) return;
   updateCamera();
   drawViewportBackdrop();
@@ -27133,6 +27240,7 @@ let lastTechniquePreviewTime = 0;
 function loop(now) {
   const elapsed = Math.min(100, now - lastFrameTime);
   lastFrameTime = now;
+  updateAdaptiveResolution(elapsed); // ADAPTIVE_RESOLUTION_PATCH
 
   if (paused || (gameMode === "online" && onlineWaiting)) {
     fixedAccumulator = 0;
