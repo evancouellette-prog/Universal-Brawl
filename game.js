@@ -17624,37 +17624,135 @@ function stageSky(stops) {
 }
 
 function drawZenGarden() {
-  stageSky([[0, "#f6d9a8"], [0.5, "#e7a976"], [1, "#7c5a52"]]);
-  // distant hills
-  ctx.fillStyle = "#8a6a68";
+  // ZEN_DEPTH_PATCH: this was one hill, a flat disc for the sun, one tree and
+  // an even wash of sand, so everything sat on a single plane. Rebuilt with
+  // ridges that recede, a sun that actually casts, and ground that reads.
+  stageSky([[0, "#f7e0b4"], [0.42, "#eeae7c"], [0.78, "#b9775f"], [1, "#6d4a46"]]);
+
+  const sunX = 800;
+  const sunY = 158;
+  // Haze around the sun: the sky is brightest at the disc and falls off, which
+  // is what sells low evening sun more than the disc itself.
+  const halo = ctx.createRadialGradient(sunX, sunY, 20, sunX, sunY, 300);
+  halo.addColorStop(0, "rgba(255, 214, 160, 0.55)");
+  halo.addColorStop(0.35, "rgba(246, 160, 110, 0.22)");
+  halo.addColorStop(1, "rgba(246, 160, 110, 0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(sunX - 320, sunY - 320, 640, 640);
+
+  // Three ridges stepping back toward the horizon. Each is paler and bluer
+  // than the one in front, which is what distance does to a hillside.
+  const ridges = [
+    { y: 268, amp: 52, col: "#9c7a74", alpha: 0.55, seed: 0.0 },
+    { y: 300, amp: 44, col: "#8a6a68", alpha: 0.75, seed: 1.7 },
+    { y: 338, amp: 34, col: "#6f5350", alpha: 1.0, seed: 3.1 }
+  ];
+  for (const r of ridges) {
+    ctx.globalAlpha = r.alpha;
+    ctx.fillStyle = r.col;
+    ctx.beginPath();
+    ctx.moveTo(-200, r.y);
+    for (let x = -200; x <= STAGE_W + 200; x += 40) {
+      const h = Math.sin(x * 0.0024 + r.seed) * r.amp + Math.sin(x * 0.0061 + r.seed * 2) * r.amp * 0.35;
+      ctx.lineTo(x, r.y - h);
+    }
+    ctx.lineTo(STAGE_W + 200, GROUND);
+    ctx.lineTo(-200, GROUND);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // The sun sits behind the ridges but in front of the sky.
+  const disc = ctx.createRadialGradient(sunX, sunY - 10, 8, sunX, sunY, 70);
+  disc.addColorStop(0, "#ffd9a0");
+  disc.addColorStop(0.5, "#f08a62");
+  disc.addColorStop(1, "#e2564a");
+  ctx.fillStyle = disc;
   ctx.beginPath();
-  ctx.moveTo(0, 300); ctx.quadraticCurveTo(400, 220, 800, 290); ctx.quadraticCurveTo(1200, 350, STAGE_W, 280);
-  ctx.lineTo(STAGE_W, GROUND); ctx.lineTo(0, GROUND); ctx.fill();
-  // big red sun
-  ctx.fillStyle = "#e2564a";
-  ctx.beginPath(); ctx.arc(800, 150, 66, 0, Math.PI * 2); ctx.fill();
-  // a small maple silhouette
-  ctx.strokeStyle = "#3a2620"; ctx.lineWidth = 6; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(180, GROUND); ctx.lineTo(180, 330); ctx.moveTo(180, 356); ctx.lineTo(150, 320); ctx.moveTo(180, 344); ctx.lineTo(214, 312); ctx.stroke();
-  ctx.fillStyle = "#b8402f";
-  ctx.beginPath(); ctx.arc(158, 312, 26, 0, Math.PI * 2); ctx.arc(206, 306, 24, 0, Math.PI * 2); ctx.arc(184, 292, 22, 0, Math.PI * 2); ctx.fill();
+  ctx.arc(sunX, sunY, 66, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Maples at three depths. Distant ones wash out toward the sky colour so
+  // the grove has front and back instead of all reading at the same distance.
+  const maple = (bx, scale, alpha, leaf, bark) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(bx, GROUND);
+    ctx.scale(scale, scale);
+    ctx.strokeStyle = bark;
+    ctx.lineCap = "round";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-4, -60, 2, -104);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(1, -78); ctx.quadraticCurveTo(-18, -92, -32, -116);
+    ctx.moveTo(1, -92); ctx.quadraticCurveTo(20, -104, 36, -124);
+    ctx.stroke();
+    ctx.fillStyle = leaf;
+    [[-34, -126, 27], [36, -132, 25], [2, -146, 30], [-12, -120, 20], [20, -116, 18]]
+      .forEach(([lx, ly, lr]) => { ctx.beginPath(); ctx.arc(lx, ly, lr, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+  };
+  maple(430, 0.7, 0.35, "#c98a76", "#7b5d58");
+  maple(1210, 0.8, 0.45, "#c47f6e", "#70544f");
+  maple(180, 1.05, 1, "#b8402f", "#3a2620");
+  maple(1420, 0.95, 1, "#a9392c", "#3a2620");
+
   drawPlatforms();
-  // raked sand ground
-  ctx.fillStyle = "#e9dcc0"; ctx.fillRect(-1200, GROUND, STAGE_W + 2400, H - GROUND + 800);
-  ctx.strokeStyle = "rgba(180,165,132,0.7)"; ctx.lineWidth = 2;
+
+  // Raked sand: warm where the sun reaches, cooler as it runs back.
+  const sand = ctx.createLinearGradient(0, GROUND, 0, H + 60);
+  sand.addColorStop(0, "#f0e3c6");
+  sand.addColorStop(0.45, "#e4d4b2");
+  sand.addColorStop(1, "#c9b798");
+  ctx.fillStyle = sand;
+  ctx.fillRect(-1200, GROUND, STAGE_W + 2400, H - GROUND + 800);
+  // A soft band of shadow right at the back edge seats the ground against
+  // the hills instead of letting the two meet on a hard line.
+  const seat = ctx.createLinearGradient(0, GROUND, 0, GROUND + 46);
+  seat.addColorStop(0, "rgba(120, 86, 74, 0.45)");
+  seat.addColorStop(1, "rgba(120, 86, 74, 0)");
+  ctx.fillStyle = seat;
+  ctx.fillRect(-1200, GROUND, STAGE_W + 2400, 46);
+
+  ctx.strokeStyle = "rgba(176, 158, 123, 0.65)";
+  ctx.lineWidth = 2;
   for (let y = GROUND + 14; y < H; y += 16) {
     ctx.beginPath();
-    for (let x = 0; x <= STAGE_W; x += 20) ctx.lineTo(x, y + Math.sin(x * 0.04) * 3);
+    for (let x = -200; x <= STAGE_W + 200; x += 20) ctx.lineTo(x, y + Math.sin(x * 0.04) * 3);
     ctx.stroke();
   }
-  // a couple of raked rocks
-  ctx.fillStyle = "#6b6660";
-  ctx.beginPath(); ctx.ellipse(420, GROUND + 26, 26, 16, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(1150, GROUND + 34, 34, 20, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "rgba(180,165,132,0.6)"; ctx.lineWidth = 1.6;
-  [ [420, 26], [1150, 34] ].forEach(([rx, rr]) => {
-    for (let i = 1; i <= 3; i++) { ctx.beginPath(); ctx.ellipse(rx, GROUND + 26, rr + i * 10, (rr * 0.6) + i * 6, 0, 0, Math.PI * 2); ctx.stroke(); }
+
+  // Rocks, with a lit top and the rake rings running around them.
+  const rock = (rx, ry, rw, rh) => {
+    const g = ctx.createLinearGradient(0, ry - rh, 0, ry + rh);
+    g.addColorStop(0, "#8d8781");
+    g.addColorStop(0.55, "#6b6660");
+    g.addColorStop(1, "#4b4742");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rw, rh, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+    ctx.beginPath();
+    ctx.ellipse(rx, ry + rh * 0.72, rw * 1.15, rh * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  ctx.strokeStyle = "rgba(176, 158, 123, 0.6)";
+  ctx.lineWidth = 1.6;
+  [[420, 26], [1150, 34]].forEach(([rx, rr]) => {
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(rx, GROUND + 26, rr + i * 10, rr * 0.6 + i * 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   });
+  rock(420, GROUND + 26, 26, 16);
+  rock(1150, GROUND + 34, 34, 20);
 }
 
 function drawProtossBase() {
